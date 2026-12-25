@@ -10,7 +10,7 @@ import { ReportsModal } from './components/ReportsModal';
 import { CheckCircle2, Info } from 'lucide-react';
 import { translations } from './i18n/translations';
 import { safeStorage } from './utils/storage';
-import { updateProgressOnly } from './bridge/tasksBridge';
+import { updateProgressOnly, publishSharedCatalog } from './bridge/tasksBridge';
 
 export function App() {
   const [language, setLanguage] = useState<Language>(() => {
@@ -56,6 +56,29 @@ export function App() {
       isMounted = false;
     };
   }, []);
+
+  // Bridge: publish this app's project/location catalog to the shared
+  // catalog so the Site Inspector offers the SAME projects and items
+  // (the airport locations and their barcodes). Fail-soft by design.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      void publishSharedCatalog({
+        project_id: 'pmia',
+        project_name: 'مشروع تطوير الصالة الثانية - مطار الأمير محمد بن عبدالعزيز الدولي',
+        source: 'barcode-app',
+        locations: rooms.map((r) => ({
+          barcode: r.barcode,
+          name_ar: r.nameAr,
+          name_en: r.nameEn,
+          zone: r.zone,
+          floor: r.floor,
+          category: r.category,
+          progress: r.overallProgress,
+        })),
+      });
+    }, 1200);
+    return () => clearTimeout(t);
+  }, [rooms]);
 
   // Selected room object
   const selectedRoom = (rooms && rooms.find(r => r.id === selectedRoomId)) || (rooms && rooms[0]) || initialRoomsData[0];
