@@ -7,9 +7,10 @@ import { RoomStagesChecklist } from './components/RoomStagesChecklist';
 import { CompactBlueprint } from './components/CompactBlueprint';
 import { ScannerModal } from './components/ScannerModal';
 import { ReportsModal } from './components/ReportsModal';
-import { CheckCircle2 } from 'lucide-react';
+import { CheckCircle2, Info } from 'lucide-react';
 import { translations } from './i18n/translations';
 import { safeStorage } from './utils/storage';
+import { updateProgressOnly } from './bridge/tasksBridge';
 
 export function App() {
   const [language, setLanguage] = useState<Language>(() => {
@@ -25,6 +26,9 @@ export function App() {
   const [isScannerOpen, setIsScannerOpen] = useState<boolean>(false);
   const [isReportsOpen, setIsReportsOpen] = useState<boolean>(false);
   const [showSaveToast, setShowSaveToast] = useState<boolean>(false);
+  // Shared-table bridge notice: barcode of a room whose progress has
+  // no matching task in the shared table yet (nothing is created).
+  const [bridgeNotFoundCode, setBridgeNotFoundCode] = useState<string | null>(null);
 
   // Synchronize document HTML dir and lang attributes
   useEffect(() => {
@@ -59,9 +63,28 @@ export function App() {
 
   // Update room handler
   const handleUpdateRoom = (updatedRoom: RoomLocation) => {
+    const previousRoom = rooms.find(r => r.id === updatedRoom.id);
     const nextRooms = rooms.map(r => r.id === updatedRoom.id ? updatedRoom : r);
     const saved = saveProjectData(nextRooms);
     setRooms(saved);
+
+    // Shared-table bridge (additive, fire-and-forget): when this
+    // room's overall progress changed, mirror ONLY the percent
+    // into the shared "tasks" row addressed by the room barcode.
+    // The bridge never creates a row and never touches the
+    // Inspector's photo/report fields; failures stay silent here.
+    if (!previousRoom || previousRoom.overallProgress !== updatedRoom.overallProgress) {
+      void updateProgressOnly(updatedRoom.barcode, updatedRoom.overallProgress)
+        .then((res) => {
+          if (res.status === 'not_found') {
+            setBridgeNotFoundCode(updatedRoom.barcode);
+            setTimeout(() => setBridgeNotFoundCode(null), 5000);
+          }
+        })
+        .catch(() => {
+          // Bridge fails soft by design; local behaviour is unchanged.
+        });
+    }
   };
 
   // Select room handler
@@ -146,6 +169,20 @@ export function App() {
         <div className={`fixed bottom-4 ${language === 'ar' ? 'left-4' : 'right-4'} z-50 bg-[#BADC58] text-[#050B18] px-4 py-2 rounded-lg font-bold shadow-2xl flex items-center gap-2 text-xs animate-in slide-in-from-bottom-3`}>
           <CheckCircle2 className="w-4 h-4 text-[#050B18]" />
           <span>{t.savedToast}</span>
+        </div>
+      )}
+
+      {/* Shared-table bridge notice (additive, non-disruptive):
+          shown only when a room's progress has no matching task
+          in the shared table yet. No record is created. */}
+      {bridgeNotFoundCode && (
+        <div className={`fixed bottom-4 ${language === 'ar' ? 'right-4' : 'left-4'} z-50 bg-[#1B2A4A] text-amber-300 border border-amber-500/40 px-4 py-2 rounded-lg font-bold shadow-2xl flex items-center gap-2 text-xs animate-in slide-in-from-bottom-3 max-w-xs`}>
+          <Info className="w-4 h-4 shrink-0" />
+          <span>
+            {language === 'ar'
+              ? `لا توجد مهمة مقابلة في الجدول المشترك بعد (${bridgeNotFoundCode}) — لم يُنشأ أي سجل، وحفظك المحلي تم كما هو.`
+              : `No matching task in the shared table yet (${bridgeNotFoundCode}) — nothing was created; your local save is unchanged.`}
+          </span>
         </div>
       )}
 
